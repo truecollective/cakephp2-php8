@@ -17,6 +17,95 @@
 App::uses('Hash', 'Utility');
 
 /**
+ * HashTestArrayAccess class
+ *
+ * An ArrayAccess object whose offsetGet() returns by value, for testing Hash::get().
+ *
+ * @package       Cake.Test.Case.Utility
+ */
+class HashTestArrayAccess implements ArrayAccess {
+
+/**
+ * The wrapped data.
+ *
+ * @var array
+ */
+	protected $_data;
+
+/**
+ * Constructor
+ *
+ * @param array $data The data to wrap.
+ */
+	public function __construct(array $data) {
+		$this->_data = $data;
+	}
+
+/**
+ * ArrayAccess - Offset Exists
+ *
+ * @param mixed $offset Offset to check.
+ * @return bool
+ */
+	public function offsetExists(mixed $offset) : bool {
+		return isset($this->_data[$offset]);
+	}
+
+/**
+ * ArrayAccess - Offset Get
+ *
+ * @param mixed $offset Offset to get.
+ * @return mixed
+ */
+	public function offsetGet(mixed $offset) : mixed {
+		return $this->_data[$offset];
+	}
+
+/**
+ * ArrayAccess - Offset Set
+ *
+ * @param mixed $offset Offset to set.
+ * @param mixed $value Value.
+ * @return void
+ */
+	public function offsetSet(mixed $offset, mixed $value) : void {
+		$this->_data[$offset] = $value;
+	}
+
+/**
+ * ArrayAccess - Offset Unset
+ *
+ * @param mixed $offset Offset to unset.
+ * @return void
+ */
+	public function offsetUnset(mixed $offset) : void {
+		unset($this->_data[$offset]);
+	}
+
+}
+
+/**
+ * HashTestReferenceArrayAccess class
+ *
+ * An ArrayAccess object whose offsetGet() returns by reference, for testing Hash::get().
+ *
+ * @package       Cake.Test.Case.Utility
+ */
+class HashTestReferenceArrayAccess extends HashTestArrayAccess {
+
+/**
+ * ArrayAccess - Offset Get
+ *
+ * @param mixed $offset Offset to get.
+ * @return mixed
+ */
+	public function &offsetGet(mixed $offset) : mixed {
+		return $this->_data[$offset];
+	}
+
+}
+
+/**
  * HashTest
  *
  * @package       Cake.Utility
@@ -182,6 +271,55 @@ class HashTest extends CakeTestCase {
 	}
 
 /**
+ * Data provider for ArrayAccess related tests.
+ *
+ * @return array
+ */
+	public static function arrayAccessProvider() {
+		return array(
+			array(
+				array(
+					'Article' => new HashTestArrayAccess(array(
+						'id' => '1',
+						'title' => 'First Article',
+						'User' => new HashTestArrayAccess(array('id' => '1', 'user' => 'mariano')),
+						'Tag' => array(
+							array('id' => '1', 'tag' => 'tag1'),
+							array('id' => '2', 'tag' => 'tag2'),
+						),
+					)),
+				),
+			),
+			array(
+				array(
+					'Article' => new HashTestReferenceArrayAccess(array(
+						'id' => '1',
+						'title' => 'First Article',
+						'User' => new HashTestReferenceArrayAccess(array('id' => '1', 'user' => 'mariano')),
+						'Tag' => array(
+							array('id' => '1', 'tag' => 'tag1'),
+							array('id' => '2', 'tag' => 'tag2'),
+						),
+					)),
+				),
+			),
+			array(
+				array(
+					'Article' => new ArrayObject(array(
+						'id' => '1',
+						'title' => 'First Article',
+						'User' => new ArrayObject(array('id' => '1', 'user' => 'mariano')),
+						'Tag' => array(
+							array('id' => '1', 'tag' => 'tag1'),
+							array('id' => '2', 'tag' => 'tag2'),
+						),
+					)),
+				),
+			),
+		);
+	}
+
+/**
  * Test get()
  *
  * @return void
@@ -266,6 +404,60 @@ class HashTest extends CakeTestCase {
 
 		$result = Hash::get(array('one' => 'two'), '', '-');
 		$this->assertEquals('-', $result);
+	}
+
+/**
+ * Test that get() can read ArrayAccess objects nested in the data.
+ *
+ * @dataProvider arrayAccessProvider
+ * @return void
+ */
+	public function testGetArrayAccess($data) {
+		$result = Hash::get($data, 'Article.title');
+		$this->assertEquals('First Article', $result);
+
+		$result = Hash::get($data, array('Article', 'id'));
+		$this->assertEquals('1', $result);
+
+		$result = Hash::get($data, 'Article.User.user');
+		$this->assertEquals('mariano', $result);
+
+		$result = Hash::get($data, 'Article.Tag.1.tag');
+		$this->assertEquals('tag2', $result);
+
+		$result = Hash::get($data, 'Article.User');
+		$this->assertSame($data['Article']['User'], $result);
+
+		$result = Hash::get($data, 'Article.not_there');
+		$this->assertNull($result);
+
+		$result = Hash::get($data, 'Article.User.not_there');
+		$this->assertNull($result);
+
+		$result = Hash::get($data, 'Article.Tag.5.tag');
+		$this->assertNull($result);
+
+		$result = Hash::get($data, 'Article.title.not_there');
+		$this->assertNull($result);
+
+		$default = array('empty');
+		$this->assertEquals($default, Hash::get($data, 'Article.not_there', $default));
+		$this->assertEquals($default, Hash::get($data, 'Article.User.user.not_there', $default));
+	}
+
+/**
+ * Test that get() does not overwrite an ArrayAccess object the data references.
+ *
+ * @return void
+ */
+	public function testGetArrayAccessReference() {
+		$article = new HashTestArrayAccess(array('title' => 'First Article'));
+		$original = $article;
+		$data = array('Article' => &$article);
+
+		$result = Hash::get($data, 'Article.title');
+		$this->assertEquals('First Article', $result);
+		$this->assertSame($original, $article);
 	}
 
 /**
@@ -749,6 +941,23 @@ class HashTest extends CakeTestCase {
 		$this->assertEquals(array('Second Article'), $result);
 
 		$result = Hash::extract(array(false), '{n}.Something.another_thing');
+		$this->assertEquals(array(), $result);
+	}
+
+/**
+ * Test simple paths through ArrayAccess objects nested in the data.
+ *
+ * @dataProvider arrayAccessProvider
+ * @return void
+ */
+	public function testExtractArrayAccess($data) {
+		$result = Hash::extract($data, 'Article.title');
+		$this->assertEquals(array('First Article'), $result);
+
+		$result = Hash::extract($data, 'Article.User.user');
+		$this->assertEquals(array('mariano'), $result);
+
+		$result = Hash::extract($data, 'Article.not_there');
 		$this->assertEquals(array(), $result);
 	}
 
@@ -1861,6 +2070,18 @@ class HashTest extends CakeTestCase {
 		$this->assertTrue(Hash::check($set, 'My Index 1.First.Second.Third'));
 		$this->assertTrue(Hash::check($set, 'My Index 1.First.Second.Third.Fourth'));
 		$this->assertFalse(Hash::check($set, 'My Index 1.First.Seconds.Third.Fourth'));
+	}
+
+/**
+ * Test that check() can read ArrayAccess objects nested in the data.
+ *
+ * @dataProvider arrayAccessProvider
+ * @return void
+ */
+	public function testCheckArrayAccess($data) {
+		$this->assertTrue(Hash::check($data, 'Article.title'));
+		$this->assertTrue(Hash::check($data, 'Article.User.user'));
+		$this->assertFalse(Hash::check($data, 'Article.not_there'));
 	}
 
 /**
