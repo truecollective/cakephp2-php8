@@ -63,6 +63,9 @@ class Hash {
 		foreach ($parts as $key) {
 			if (is_array($data) && isset($data[$key])) {
 				$data =& $data[$key];
+			} elseif ($data instanceof ArrayAccess && isset($data[$key])) {
+				$value = $data[$key];
+				$data =& $value;
 			} else {
 				return $default;
 			}
